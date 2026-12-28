@@ -1,0 +1,47 @@
+name: build
+on:
+  push:
+    paths: ['*.zip']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -e
+          ZIP=$(ls -t *.zip | head -1)
+          echo "Using zip: $ZIP"
+          unzip -q "$ZIP" -d work
+          cd work
+          ls -la
+          test -f base.apk.xz
+          xz -d -f base.apk.xz
+          ls -lh base.apk
+          unzip -l base.apk | grep -i AndroidManifest
+          test -f seed/english_android_release_20261214-101335.zip.xz
+          xz -d -f seed/english_android_release_20261214-101335.zip.xz
+          mkdir -p assets/seed
+          cp seed/english_android_release_20261214-101335.zip assets/seed/
+          ls -lh assets/seed/
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          JAR=$(ls $ANDROID_HOME/platforms/*/android.jar | sort -V | tail -1)
+          echo "BT=$BT"
+          mkdir classes dex
+          javac --release 8 -cp "$JAR" -d classes Boot.java
+          $BT/d8 --min-api 21 --lib "$JAR" --output dex $(find classes -name '*.class')
+          cp dex/classes.dex classes7.dex
+          zip -u base.apk classes7.dex
+          zip -u base.apk assets/seed/english_android_release_20261214-101335.zip
+          unzip -l base.apk | grep seed
+          $BT/zipalign -p -f 4 base.apk aligned.apk
+          $BT/apksigner sign --min-sdk-version 21 --ks k.p12 --ks-pass pass:android --ks-key-alias a --out flowers.apk aligned.apk
+          ls -lh flowers.apk
+          unzip -l flowers.apk | grep -E 'AndroidManifest|seed|classes7'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flowers
+          path: work/flowers.apk
